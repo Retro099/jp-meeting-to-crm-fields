@@ -8,6 +8,8 @@ Turns Japanese meeting notes into five CRM fields (相手・会社名・期限�
 
 **Status:** Finished. Stable on `main`. CI green.
 
+**Production service:** [jp-meeting-extraction-service](https://github.com/Retro099/jp-meeting-extraction-service) runs this extractor (pinned to v1.0.0) as a live API on AWS Lambda, with a frozen-test-set CI gate, a 3-run live regression gate and keyless GitHub → AWS deploys.
+
 **▶ Live app: https://retro-jp-meeting-to-crm-fields.streamlit.app/**<br>
 *It sleeps when unused. Click the wake-up button and wait. A run can take from a few seconds to about a minute when the model provider is busy.*
 

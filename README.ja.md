@@ -8,6 +8,8 @@
 
 **ステータス:** 完成。`main` で安定稼働、CI 成功。
 
+**本番サービス:** [jp-meeting-extraction-service](https://github.com/Retro099/jp-meeting-extraction-service) が、この抽出器（v1.0.0 に固定）を AWS Lambda 上の API として稼働させています。凍結テストセットによる CI ゲート、3 回実行のライブ回帰ゲート、キーを使わない GitHub → AWS デプロイを備えています。
+
 **▶ アプリ: https://retro-jp-meeting-to-crm-fields.streamlit.app/**<br>
 *しばらく使われないとスリープします。起動ボタンを押してお待ちください。モデル提供元が混んでいると、1 回の実行に数秒から 1 分ほどかかることがあります。*
 
