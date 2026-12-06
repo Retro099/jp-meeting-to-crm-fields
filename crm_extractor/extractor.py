@@ -4,7 +4,9 @@ The OpenAI-compatible client is passed in, so tests can use a fake client with n
 """
 
 import json
+import re
 import time
+import unicodedata
 
 import openai
 
@@ -57,6 +59,47 @@ def normalize_fields(data):
     return out
 
 
+_LEGAL_FORMS = (
+    ("株式会社", ("(株)", "株式会社")),
+    ("有限会社", ("(有)", "有限会社")),
+    ("合同会社", ("(同)", "合同会社")),
+)
+
+
+def _fix_company_order(company, norm_note):
+    """Preserve front/back legal-form placement as written in the note (前株/後株)."""
+    for full, forms in _LEGAL_FORMS:
+        if company.startswith(full) and len(company) > len(full):
+            body = company[len(full):]
+            if any(f"{body}{f}" in norm_note for f in forms) and not any(f"{f}{body}" in norm_note for f in forms):
+                return f"{body}{full}"
+        elif company.endswith(full) and len(company) > len(full):
+            body = company[:-len(full)]
+            if any(f"{f}{body}" in norm_note for f in forms) and not any(f"{body}{f}" in norm_note for f in forms):
+                return f"{full}{body}"
+    return company
+
+
+def postprocess_fields(fields, note):
+    """Deterministic, zero-leakage normalization grounded strictly in the source note."""
+    if not note:
+        return fields
+    out = dict(fields)
+    norm_note = re.sub(r"\s+", "", unicodedata.normalize("NFKC", str(note)))
+    company = out.get("会社名", NOT_FOUND)
+    if company and company != NOT_FOUND:
+        out["会社名"] = _fix_company_order(company, norm_note)
+    deadline = out.get("期限", NOT_FOUND)
+    if deadline and deadline != NOT_FOUND:
+        deadline = re.sub(r"(?:までに|まで)$", "", deadline).strip() or NOT_FOUND
+        if deadline != NOT_FOUND and not deadline.endswith("中"):
+            cand = re.sub(r"\s+", "", unicodedata.normalize("NFKC", deadline)) + "中"
+            if cand in norm_note:
+                deadline = deadline + "中"
+        out["期限"] = deadline
+    return out
+
+
 def extract_crm_data(client, text, defenses=None, canary=None, model=None):
     """Call the model once. Returns a dict with success, data (normalized) / raw_data or error, latency and token usage.
 
@@ -87,11 +130,11 @@ def extract_crm_data(client, text, defenses=None, canary=None, model=None):
         raw = parse_json_object(content)
         extra = {}
         if defenses:
-            data, report = security.harden_output(content, raw, canary, note=text)
+            data, report = security.harden_output(content, raw, canary, note=text, postprocess=postprocess_fields)
             raw = dict(data)  # never show unvalidated model output downstream
             extra["security"] = report
         else:
-            data = normalize_fields(raw)
+            data = postprocess_fields(normalize_fields(raw), text)
         return {
             "success": True,
             "data": data,

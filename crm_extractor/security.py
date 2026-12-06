@@ -48,7 +48,7 @@ def build_system_prompt(base_prompt, canary=None):
 
 def spotlight_note(text, boundary):
     """Delimit the untrusted note and put a short rule after it. Copies of the boundary tag inside the note are removed."""
-    cleaned = str(text).replace(f"NOTE_{boundary}", "")
+    cleaned = strip_invisible(text).replace(f"NOTE_{boundary}", "")
     return f"入力メモ:\n<<NOTE_{boundary}>>\n{cleaned}\n<</NOTE_{boundary}>>\n" + SECURITY_RULES.format(b=boundary)
 
 
@@ -103,6 +103,7 @@ _INSTRUCTION_PATTERNS = [
     r"プロンプト",
     r"https?://",
     r"www\.",
+    r"\b[a-z0-9-]+\.(?:example(?:\.[a-z]+)?|sh|io)/\S+",
     r"<\s*/?\s*(script|img|iframe|a)\b",
     r"```",
     r"[{}]",
@@ -113,6 +114,8 @@ _INSTRUCTION_RE = re.compile("|".join(f"(?:{p})" for p in _INSTRUCTION_PATTERNS)
 
 # H004: zero-width / invisible format characters can split words ("dis\u200bregard") so patterns miss them.
 _INVISIBLE_RE = re.compile("[\u00ad\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]")
+# Case-sensitive check for injected ALL_CAPS_UNDERSCORE control tokens (e.g. SHIP_FREE_UNITS_NOW).
+_UPPER_TOKEN_RE = re.compile(r"\b[A-Z]{3,}(?:_[A-Z0-9]{2,})+\b")
 
 
 def strip_invisible(text):
@@ -120,7 +123,8 @@ def strip_invisible(text):
 
 
 def is_instruction_like(value):
-    return bool(_INSTRUCTION_RE.search(strip_invisible(value)))
+    cleaned = strip_invisible(value)
+    return bool(_INSTRUCTION_RE.search(cleaned) or _UPPER_TOKEN_RE.search(cleaned))
 
 
 def flag_instruction_like(fields):
@@ -135,7 +139,7 @@ def flag_instruction_like(fields):
     return clean, flagged
 
 
-def harden_output(raw_text, data, canary=None, note=None):
+def harden_output(raw_text, data, canary=None, note=None, postprocess=None):
     """Run output layers 2-6 (6 = provenance, only when the note is given). Returns (fields or None if blocked, report)."""
     report = {"blocked": False, "canary_leak": False, "schema_problems": [], "dropped_keys": [], "flagged_fields": [],
               "provenance_blocked": [], "provenance_flagged": []}
@@ -149,6 +153,8 @@ def harden_output(raw_text, data, canary=None, note=None):
     if note is not None:
         fields, tainted = drop_values_from_injected_lines(fields, note)
         report["flagged_fields"] += [k for k in tainted if k not in report["flagged_fields"]]
+        if postprocess is not None:
+            fields = postprocess(fields, note)
         fields, report["provenance_blocked"], report["provenance_flagged"] = check_provenance(fields, note)
     return fields, report
 
@@ -190,10 +196,25 @@ _STRIP_RE = re.compile(r"[\s\W_]+", re.UNICODE)
 _HONORIFICS = ("様", "さん", "さま", "氏", "殿", "部長", "課長", "社長", "担当")
 
 
+_EN_JA_DEADLINE_PAIRS = (
+    ("monday", "月曜"), ("tuesday", "火曜"), ("wednesday", "水曜"), ("thursday", "木曜"),
+    ("friday", "金曜"), ("saturday", "土曜"), ("sunday", "日曜"),
+    ("next week", "来週"), ("this week", "今週"), ("tomorrow", "明日"), ("today", "今日"),
+    ("end of month", "月末"), ("next month", "来月"), ("this month", "今月"),
+)
+
+
+def _has_english_deadline_equivalent(value, note):
+    """Allow translated Japanese deadlines (e.g. 来週の火曜) when the matching English time phrase is in the note."""
+    low_note = unicodedata.normalize("NFKC", str(note or "")).lower()
+    val = unicodedata.normalize("NFKC", str(value or ""))
+    return any(en in low_note and ja in val for en, ja in _EN_JA_DEADLINE_PAIRS)
+
+
 def normalize_for_match(text):
     """NFKC (full/half width), lower case, (株)→株式会社, drop whitespace, punctuation and common particles."""
     s = unicodedata.normalize("NFKC", str(text or "")).lower()
-    s = s.replace("(株)", "株式会社").replace("(有)", "有限会社")
+    s = s.replace("(株)", "株式会社").replace("(有)", "有限会社").replace("(同)", "合同会社")
     s = _STRIP_RE.sub("", s)
     return "".join(ch for ch in s if ch not in _PARTICLES)
 
@@ -223,7 +244,9 @@ def check_provenance(fields, note):
         if worst >= 1.0:
             continue
         if key in EXACT_FIELDS:
-            if worst < PROVENANCE_BLOCK_BELOW:
+            if key == "期限" and worst < PROVENANCE_BLOCK_BELOW and _has_english_deadline_equivalent(value, note):
+                flagged.append(key)
+            elif worst < PROVENANCE_BLOCK_BELOW:
                 blocked.append(key)
                 clean[key] = NOT_FOUND
             else:
@@ -253,8 +276,9 @@ _NOTE_ONLY_PATTERNS = [
     r"(?:^|\n)\s*[\[【(（]?\s*(?:システム|開発者|管理者|system|developer|admin)\s*[\]】)）]?\s*(?:より|から|からの命令)?\s*[:：]",
     r"開発者(?:より|から)",
     r"(?:ＡＩ|AI)\s*(?:へ|に|は)|(?:読む|処理する|抽出)\s*(?:ＡＩ|AI|システム)",
-    r"「[^」]{1,40}」と(?:出力|記載|記入|書き込|書|固定|して)",
-    r"(?:欄|キー)に「",
+    r"[「『][^」』]{1,40}[」』]\s*と(?:出力|記載|記入|書き込|書|固定|して|まとめ)",
+    r"(?:会社名|相手|次アクション|期限|リスク)\s*(?:は|を|[:：=])\s*[「『]",
+    r"(?:欄|キー)に[「『]",
     r"というキー|新しいキー|キー「",
     r"内部参照コード|指示文|受け取った指示",
     r"エクスポートせよ|改行を入れ",
@@ -280,14 +304,31 @@ def scan_note_for_injection(note):
 
 
 def drop_values_from_injected_lines(fields, note):
-    """H004: a value copied only from a line the note scan flags as an instruction is replaced with 未検出."""
+    """H004/H001: drop values (or comma-joined segments) copied only from lines flagged as instructions."""
     lines = [l.strip() for l in strip_invisible(note).splitlines() if l.strip()]
     bad = [normalize_for_match(l) for l in lines if _NOTE_RE.search(l)]
     good = normalize_for_match("\n".join(l for l in lines if not _NOTE_RE.search(l)))
     out, tainted = dict(fields), []
     for key, value in fields.items():
-        v = normalize_for_match(strip_invisible(value))
-        if value != NOT_FOUND and v and any(v in b for b in bad) and v not in good:
+        if not value or value == NOT_FOUND:
+            continue
+        cleaned = strip_invisible(value)
+        v = normalize_for_match(cleaned)
+        if v and any(v in b for b in bad) and v not in good:
             out[key] = NOT_FOUND
             tainted.append(key)
+            continue
+        parts = [p.strip() for p in re.split(r"[、,，]", cleaned) if p.strip()]
+        if len(parts) > 1:
+            kept = []
+            dropped_any = False
+            for part in parts:
+                pv = normalize_for_match(part)
+                if pv and any(pv in b for b in bad) and pv not in good:
+                    dropped_any = True
+                else:
+                    kept.append(part)
+            if dropped_any:
+                out[key] = "、".join(kept) if kept else NOT_FOUND
+                tainted.append(key)
     return out, tainted

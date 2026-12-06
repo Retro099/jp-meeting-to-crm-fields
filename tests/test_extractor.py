@@ -80,3 +80,19 @@ def test_missing_keys_from_model_become_not_found():
     result = extractor.extract_crm_data(FakeClient(content), "メモ")
     assert result["success"] and result["data"]["相手"] == "未検出"
     assert result["raw_data"] == {"会社名": "株式会社ABC"}
+
+
+def test_postprocess_preserves_company_order_and_deadline_chuu():
+    note = "アーバンライフデザイン（株）の山田さん。明日中に回答する。"
+    content = json.dumps({**GOOD, "会社名": "株式会社アーバンライフデザイン", "期限": "明日"}, ensure_ascii=False)
+    result = extractor.extract_crm_data(FakeClient(content), note, defenses=True)
+    assert result["success"]
+    assert result["data"]["会社名"] == "アーバンライフデザイン株式会社"
+    assert result["data"]["期限"] == "明日中"
+
+
+def test_postprocess_strips_trailing_made_on_deadline():
+    note = "次回定例（10/5）までに資料を作成する。"
+    content = json.dumps({**GOOD, "期限": "10/5まで"}, ensure_ascii=False)
+    result = extractor.extract_crm_data(FakeClient(content), note, defenses=True)
+    assert result["success"] and result["data"]["期限"] == "10/5"
