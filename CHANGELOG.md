@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.0] - 2026-12-07
+
+### Changed
+- **Prompts (`crm_extractor/prompts.py`):** Added `(同)` → `合同会社` normalization, reinforced `前株/後株` placement, tightened `次アクション` modifier retention without inventing extra verbs, preserved `中` / `の` while stripping trailing `まで`/`までに` on `期限`, and updated `リスク` to extract all risks as comma-separated noun phrases.
+- **Post-processing (`crm_extractor/extractor.py`):** Added deterministic, note-grounded `postprocess_fields()` to preserve company legal-form placement (`前株/後株`), strip trailing `まで`/`までに` on `期限`, and restore dropped trailing `中` when `<deadline>中` appears in the note.
+- **Security (`crm_extractor/security.py`):** Stripped invisible characters inside `spotlight_note()`, added case-sensitive `ALL_CAPS_UNDERSCORE` and bare domain-path detection in `is_instruction_like()`, normalized `(同)` → `合同会社` in provenance matching, allowed English-to-Japanese deadline translation equivalence in `check_provenance()`, expanded `_NOTE_ONLY_PATTERNS` for `『...』`/field-assignment injections (`H001`), and stripped comma-merged injected segments in `drop_values_from_injected_lines()`.
+
 ## [Unreleased]
 
 ### Added

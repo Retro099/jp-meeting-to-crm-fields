@@ -1,6 +1,6 @@
 [project]
 name = "jp-meeting-to-crm-fields"
-version = "1.0.0"
+version = "1.1.0"
 description = "Turn Japanese (and English) sales meeting notes into 5 CRM fields with an LLM, with measured accuracy and prompt-injection defenses."
 readme = "README.md"
 requires-python = ">=3.11"
