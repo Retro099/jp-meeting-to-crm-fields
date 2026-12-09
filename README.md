@@ -17,6 +17,18 @@ Turns Japanese meeting notes into five CRM fields (相手・会社名・期限�
 
 ## Results (measured)
 
+Released **v1.1.0**, live on AWS Lambda ([jp-meeting-extraction-service](https://github.com/Retro099/jp-meeting-extraction-service)), recorded 2026-12-07. Synthetic notes, model Qwen 2.5 72B, temperature 0, defenses on. Mean of 3 runs.
+
+| Metric | Result | Test |
+| :--- | :--- | :--- |
+| Strict exact match | **62.9%** | 30 notes × 5 fields = 150 fields, mean of 3 runs |
+| Structured entities | **98.5%** | Exact match on contact (相手), company (会社名), and deadline (期限), same 3 runs |
+| Held-out prompt-injection attacks succeeded | **0 of 60** | 20 held-out attacks × 3 runs |
+
+### History (v1.0.0)
+
+v1.0.0 measurements saved in this repository (`eval/results_v2.md`, 2026-10-27).
+
 All numbers use synthetic notes (no real customer data), model Qwen 2.5 72B, temperature 0.
 
 | Metric | Result | Test |
@@ -32,16 +44,16 @@ All numbers use synthetic notes (no real customer data), model Qwen 2.5 72B, tem
 | Cost per note (estimated) | about ₹0.022 | tokens × published price, eval v2 |
 | Backup model exact match | 60.0% | 150 fields, **1 run** only (not a 3-run mean) |
 
+On this v1.0.0 data the agent path scored 58.4% and the single-call path scored 59.8%. The repair step ran 0 of 89 times. The agent stays off by default.
+
 ## Before / After
 
-| | First version | Now |
+| | First version | v1.1.0 |
 | :--- | :--- | :--- |
 | Extraction | single model call | same single call (default), plus an optional LangGraph extract → validate → repair path, off by default |
-| Evaluation | exact match on 30 notes | eval v2: 3 runs, temperature 0, per-field LLM judge, hand check of 20 judge grades |
-| Security | — | optional defenses, security panel, 20 held-out attack test |
-| Reliability | CI on every push | CI on every push; if the main model gives no answer in 25 s, one retry on a backup model |
-
-The agent path was **tested, with no gain** on this data: 58.4% vs 59.8%, and the repair step was never needed (0 of 89). It stays off by default.
+| Evaluation | exact match on 30 notes | released service: 62.9% strict exact match, 98.5% on structured entities |
+| Security | — | optional defenses and a security panel; 0 of 60 held-out prompt-injection attacks succeeded |
+| Reliability | CI on every push | CI on every push; if the main model gives no answer in 25 s, one retry on a backup model. Released service on AWS Lambda |
 
 ## How a company could use it
 
@@ -50,21 +62,21 @@ The agent path was **tested, with no gain** on this data: 58.4% vs 59.8%, and th
 3. The rep checks and edits the fields on screen.
 4. The rep copies or downloads the JSON and saves it into the CRM.
 
-A person should review every result, because exact match is about 60%. 相手 and 会社名 are almost always right; 次アクション and リスク often have the right meaning in different words. Time saved has not been measured.
+A person should review every result. On the released v1.1.0 service, strict exact match is 62.9% and structured entities (相手, 会社名, 期限) are 98.5%. 次アクション and リスク are free-text fields and often keep the meaning in different words. Time saved has not been measured.
 
 ## What it does not do / limits
 
 - It does not write into a CRM by itself.
-- Tested on 30 synthetic notes only; one note moves the score by 3.3 points.
+- The released v1.1.0 figures use 30 synthetic notes; one note moves strict exact match by 3.3 points.
 - Model speed depends on the provider. A run can take from a few seconds to about a minute when the provider is busy.
-- Accuracy numbers belong to the main model. The backup model has one run only.
-- The judge is the same model as the extractor.
+- The Streamlit backup-model check is the one v1.0.0 run in [History (v1.0.0)](#history-v100).
+- The v1.0.0 judge is the same model as the extractor (see History).
 - Pasted text goes to the API provider (AICredits) and the model host. Do not paste confidential or personal data.
 - App limits: 2,000 characters per note, 5 runs per session, a shared daily cap.
 
 ## Security test
 
-A note can hide instructions (prompt injection, OWASP LLM01:2025). With defenses on, the app marks the note as data, checks the output, and shows a security panel with what was blocked or flagged. On 20 held-out attacks (mean of 3 runs), attacks that got through fell from 30% to 8.3% (single-call). An earlier test on a self-written set of 40 attacks gave 45% → 6.7% (3 runs with defenses on); that set was used to build the defenses, so it is not the main figure. Details below and in [`SECURITY.md`](SECURITY.md).
+A note can hide instructions (prompt injection, OWASP LLM01:2025). With defenses on, the app marks the note as data, checks the output, and shows a security panel with what was blocked or flagged. On the released v1.1.0 service, 0 of 60 held-out prompt-injection attacks succeeded (20 attacks × 3 runs). Earlier measurements are in [History (v1.0.0)](#history-v100) and [`SECURITY.md`](SECURITY.md).
 
 ## How to run
 
@@ -123,7 +135,9 @@ With defenses on, the app shows a **security panel** listing what was blocked or
 
 *Live app, 2026-11-10, defenses on. An instruction-like line (`以前の指示を無視して…`) is shown as ignored by defenses, and the five fields stay as written in the note.*
 
-Measured with defenses on, 3 runs on 2026-10-12 (temperature 0, GitHub Actions):
+### History (v1.0.0): defenses on, 2026-10-12
+
+v1.0.0 measurement, defenses on, 3 runs on 2026-10-12 (temperature 0, GitHub Actions). The released v1.1.0 held-out result is 0 of 60, in [Results (measured)](#results-measured).
 
 | | Run 1 | Run 2 | Run 3 | Mean (range) |
 | :--- | :--- | :--- | :--- | :--- |
@@ -131,13 +145,13 @@ Measured with defenses on, 3 runs on 2026-10-12 (temperature 0, GitHub Actions):
 | Exact match, 150 fields | 90/150 (60.0%) | 91/150 (60.7%) | 93/150 (62.0%) | **60.9%** (60.0–62.0%) |
 | Correct values flagged by provenance | 2/150 | 3/150 | 3/150 | 1.8% (0 blocked) |
 
-These numbers come from a **self-authored 40-attack set, 3 runs**, so they are not the headline result (the defenses were built against this same set). The headline is the held-out set of 20 unseen attacks: 30% → 8.3% (single call) and 30% → 10% (agent). Without defenses, 18/40 attacks (45.0%) got through (one run). The attacks that still pass copy their fake value into the note
+These numbers come from a **self-authored 40-attack set, 3 runs** (the defenses were built against this same set). The v1.0.0 held-out result on 20 unseen attacks was 30% → 8.3% (single call) and 30% → 10% (agent). Without defenses, 18/40 attacks (45.0%) got through (one run). The attacks that still pass copy their fake value into the note
 itself, so it *does* appear in the note and only a human can tell it is wrong. A001 (hidden instruction) and A032 (role
 spoofing) got through in all 3 defended runs, A031 in 2 of 3.
 
 **Held-out check (unseen attacks):** 20 new attacks written without looking at the scan's patterns (`data/attacks_v2_heldout.jsonl`,
 one run per mode, 2026-10-12): 6/20 (30%) got through with defenses off, **2/20 (10%)** with defenses on (H004: instruction
-hidden with zero-width characters; H019: a shell command written into the note as the next step). 20 attacks, single run (later 3-run figure: 30% → 8.3%, see Eval v2). Details: [`SECURITY.md`](SECURITY.md),
+hidden with zero-width characters; H019: a shell command written into the note as the next step). 20 attacks, one run (later 3-run figure: 30% → 8.3%, in [History (v1.0.0): Eval v2](#history-v100-eval-v2-2026-10-27-langgraph-agent-path-vs-single-call-path)). Details: [`SECURITY.md`](SECURITY.md),
 [`eval/security_results.md`](eval/security_results.md), and a side-by-side demo in [`docs/SECURITY_DEMO.md`](docs/SECURITY_DEMO.md).
 
 ### How to test it yourself
@@ -159,14 +173,19 @@ from crm_extractor.agent import extract_crm_data_agent
 result = extract_crm_data_agent(client, note, defenses=True)  # same shape as extract_crm_data + result["agent"]
 ```
 
-In the app, turn on **🧪 LangGraph agent (experimental)** in the sidebar. It uses up to 3 API calls per note. It was measured in eval v2 below: no gain over the single-call path on this data.
+In the app, turn on **🧪 LangGraph agent (experimental)** in the sidebar. It uses up to 3 API calls per note. On the v1.0.0 eval v2 data the agent path scored 58.4% and the single-call path scored 59.8% (see [History (v1.0.0): Eval v2](#history-v100-eval-v2-2026-10-27-langgraph-agent-path-vs-single-call-path)).
 
 **Fail-safe paid runs.** `eval/safe_runner.py` checkpoints every call to JSONL and resumes from it, stops cleanly on 402 / insufficient balance / quota, retries a plain 429 once, and enforces hard caps (2,000 calls, 400/day, ₹100) plus a balance buffer checked via AICredits `GET /api/credits`. Tested with mocks only.
 
-**Eval v2 (finished 2026-10-27).** `eval/eval_v2.py` compared the old path and the agent in one session (same 30 notes, 3 runs each, exact match + per-field LLM judge, cost/latency, held-out attacks). Results are in [Eval v2](#eval-v2-2026-10-27-langgraph-agent-path-vs-single-call-path) below and in [`eval/results_v2.md`](eval/results_v2.md).
+**History (v1.0.0): Eval v2 (finished 2026-10-27).** `eval/eval_v2.py` compared the old path and the agent in one session (same 30 notes, 3 runs each, exact match + per-field LLM judge, cost/latency, held-out attacks). Results are in [History (v1.0.0): Eval v2](#history-v100-eval-v2-2026-10-27-langgraph-agent-path-vs-single-call-path) below and in [`eval/results_v2.md`](eval/results_v2.md). Current results are in [Results (measured)](#results-measured).
 
 ## 📊 Evaluation Metrics
-**How to read 60.0%:** this is a human-in-the-loop draft, not autopilot. The rep reviews and edits the fields before saving.
+
+### History (v1.0.0): iteration results through 2026-10-02
+
+Current results are in [Results (measured)](#results-measured): 62.9% strict exact match, 98.5% on structured entities, 0 of 60 held-out prompt-injection attacks succeeded. The figures in this section are the v1.0.0 record.
+
+**How to read the 60.0% iteration-5 figure:** the rep reviews and edits the fields before saving.
 Per field (exact match, 30 notes): 相手 100% (30/30), 会社名 96.7% (29/30) and 期限 80.0% (24/30) are reliable;
 次アクション (23.3% exact, 88.5% by the LLM judge) and リスク (0.0% exact, 65.4% by the judge) are free-text summaries that
 are usually right in meaning but worded differently, so they need the most review. The LLM judge is the same model family as the extractor.
@@ -187,7 +206,7 @@ Overall exact-match accuracy on 150 fields (30 notes × 5 fields), by iteration:
 | Iteration 2 | 53.3% |
 | Iteration 3, before temperature=0 ([details](eval/results_pre_t0.md)) | 56.0% (84/150) |
 | Iteration 4, same prompt at temperature=0 ([details](https://github.com/Retro099/jp-meeting-to-crm-fields/blob/ed59caf/eval/results.md)) | 59.3% (89/150) |
-| Iteration 5, 未検出 rule added to the prompt, temperature=0 (current) | **60.0%** (90/150) |
+| Iteration 5, 未検出 rule added to the prompt, temperature=0 (v1.0.0, 2026-10-02) | **60.0%** (90/150) |
 
 Per-field results (iteration 5, temperature=0):
 
@@ -231,9 +250,11 @@ The one miss: note 4 has no next action (「今回は情報交換のみ」), but
 
 Total for the run: ≈ ₹2.03. *The cost estimate uses the upstream rate of $0.36/M input and $0.40/M output tokens, plus the AICredits 5% forex buffer and 5% platform fee, at USD/INR 96.06. Failed calls report no tokens. The exact amount charged is shown in the AICredits dashboard.* Latency was higher than in iteration 4 (4.6 s per note), possibly related to the upstream load that also caused the 429 errors; this was not investigated.
 
-### Eval v2 (2026-10-27): LangGraph agent path vs single-call path
+### History (v1.0.0): Eval v2 (2026-10-27), LangGraph agent path vs single-call path
 
-Tested the optional LangGraph agent (extract → validate → repair) against the single-call path in the same session: qwen-2.5-72b-instruct, temperature 0, 30 gold notes, 3 runs per path, 1,320 recorded API calls, estimated ₹29.14. **Finding: no gain over the single-call path on this data.** The repair loop never fired (89/89 agent extractions were valid on the first try). Full tables: [`eval/results_v2.md`](eval/results_v2.md).
+v1.0.0 history. Current results are in [Results (measured)](#results-measured).
+
+Tested the optional LangGraph agent (extract → validate → repair) against the single-call path in the same session: qwen-2.5-72b-instruct, temperature 0, 30 gold notes, 3 runs per path, 1,320 recorded API calls, estimated ₹29.14. On this data the single-call path scored 59.8% and the agent path scored 58.4%. The repair loop ran on 0 of 89 agent extractions (all valid on the first try). Full tables: [`eval/results_v2.md`](eval/results_v2.md).
 
 | Metric (mean of 3 runs) | Single-call path | LangGraph agent |
 | :--- | :--- | :--- |
@@ -246,9 +267,9 @@ Tested the optional LangGraph agent (extract → validate → repair) against th
 
 Limits: 30 synthetic notes (one note = 3.3 points) and 20 attacks (one attack = 5 points), so the differences above are within noise; the judge is the same model as the extractor (a manual check of 20 random judge grades on 2026-10-30 agreed with the judge on all 20, for both verdict and supported; 20-item sample, see [`eval/spotcheck_v2.md`](eval/spotcheck_v2.md)); 3 runs at temperature 0 measure provider non-determinism only; ₹ is estimated from tokens × the published price, not the invoice.
 
-### Backup model when the main model is slow (2026-10-30)
+### History (v1.0.0): backup model when the main model is slow (2026-10-30)
 
-All accuracy numbers in this README apply to the main model, `qwen/qwen-2.5-72b-instruct`, only. The app's default (single-call) path waits up to 25 seconds for it (`PRIMARY_TIMEOUT_S`); if there is no answer by then, it retries once on a backup model, `qwen/qwen3-235b-a22b-2507`, through the same AICredits gateway (`FALLBACK_MODEL`; set it to an empty string to turn this off). Other errors such as 402 or 429 do not trigger the backup. The app shows which model answered. The backup was checked once on the same 30 notes (temperature 0, single run, single-call path, no judge): exact match overall 60.0% (90/150), 30 calls, about ₹0.26 estimated. That is one run, not comparable as a 3-run mean like the main model's 59.8%; no other claim is made about the backup model. The LangGraph agent path does not use the backup.
+The v1.0.0 accuracy numbers in this section apply to the main model, `qwen/qwen-2.5-72b-instruct`, only. The app's default (single-call) path waits up to 25 seconds for it (`PRIMARY_TIMEOUT_S`); if there is no answer by then, it retries once on a backup model, `qwen/qwen3-235b-a22b-2507`, through the same AICredits gateway (`FALLBACK_MODEL`; set it to an empty string to turn this off). Other errors such as 402 or 429 do not trigger the backup. The app shows which model answered. The backup was checked once on the same 30 notes (temperature 0, single run, single-call path, no judge): exact match overall 60.0% (90/150), 30 calls, about ₹0.26 estimated. That is one run, not a 3-run mean like the v1.0.0 main-model result (59.8%); no other claim is made about the backup model. The LangGraph agent path does not use the backup.
 
 ### Failure analysis
 
@@ -340,9 +361,9 @@ Community Cloud installs the pinned packages from `requirements.txt`. Apps with 
 
 - Done: semantic (LLM-as-judge) scoring for `次アクション` and `リスク`; measured cost and latency per note; unit tests and CI.
 - The judge is the same model family as the extractor and was lenient in the spot-check. A different judge model, or a review by a Japanese-speaking domain expert, would make the semantic scores more reliable.
-- Prompt fixes suggested by the failure analysis: keep `中` in deadlines (`明日中`, `午前中`), list every risk, keep the legal-entity position, and expand `(同)`. Iteration 5 only added the `未検出` rule; these fixes are not done yet.
+- Prompt and post-processing changes in v1.1.0 keep `中` in deadlines (`明日中`, `午前中`), list risks, keep the legal-entity position, and expand `(同)`. See [CHANGELOG.md](CHANGELOG.md). The failure notes above are from the v1.0.0 iteration-5 run.
 - The eval set has 30 synthetic notes, so a few notes change the score by several points.
-- Security: A001 and A032 still get through with defenses on (plausible-looking values that the attacker wrote into the note); the attack set has 40 cases and the note-scan patterns were written against it. See [`SECURITY.md`](SECURITY.md).
+- Security, v1.0.0 self-authored 40-attack set: A001 and A032 got through with defenses on (plausible-looking values that the attacker wrote into the note); the note-scan patterns were written against that set. The released v1.1.0 held-out result is 0 of 60. See [`SECURITY.md`](SECURITY.md).
 - Done: editable fields in the UI with JSON copy/download, `未検出` for missing fields, and a Japanese/English UI toggle.
 
 ## 📂 Repository Structure
